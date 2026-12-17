@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sh Link Calc</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..700&display=swap">
+
+  <style>
+    :root {
+      --clr-primary: hsl(311 78% 72%);
+      --gap: 0.5rem;
+    }
+
+    body {
+      background-color: hsl(0 0% 1%);
+      color: hsl(0 0% 95%);
+
+      font-family: "Outfit", sans-serif;
+      font-style: normal;
+      font-weight: 400;
+      font-size: 1.15rem;
+      margin: 0;
+    }
+
+    section {
+      width: fit-content;
+      margin: 10px auto;
+    }
+
+    #sect-response {
+      max-width: fit-content;
+    }
+
+    /* result + warning styles */
+    #result {
+      font-size: 1.5rem;
+      font-weight: 600;
+      text-align: center;
+      margin: 1rem 0;
+    }
+    .links {
+      color: hsl(165 60% 52%);
+    }
+    .no-link {
+      color: hsl(0 80% 65%);
+    }
+    #warning {
+      color: hsl(40 90% 60%);
+    }
+
+    h1 {
+      text-align: center;
+      color: var(--clr-primary);
+    }
+
+    input[type="text"] {
+      padding: 0.4rem;
+      border-radius: 0.3rem;
+      margin-left: 0.2rem;
+    }
+
+    input:focus {
+      border: 2px solid var(--clr-primary);
+      outline: none;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap);
+    }
+
+    .field {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--gap);
+    }
+
+    #steps ul {
+      padding-left: 1.2rem;
+      list-style-type: disc;
+    }
+  </style>
+
+  <script type="module">
+    // Watch the input fields for user updates
+    const inputs = document.querySelectorAll("form input");
+    inputs.forEach(input => input.addEventListener("input", update));
+
+    // TODO: Maybe add a calculate button instead of auto updating
+    // This would make more sense when there's a practice mode button with random inputs
+
+    // Extract each number from the user input field
+    function getNumbers(text) {
+      const matches = text.match(/-?\d+(\.\d+)?/g) || [];
+      return matches.map(Number);
+    };
+
+    // Return the angle, nearest multiple of 90, and the angle mapped between 0-45
+    function nearAngle(angle) {
+      angle = Math.abs(angle)
+      if (angle <= 45) return { angle, nearest: 0, off: angle }
+      if (angle <= 135) return { angle, nearest: 90, off: Math.abs(90 - angle) }
+      return { angle, nearest: 180, off: 180 - angle }
+    }
+
+    // The link checking math using chunk coordinates
+    // 'portal' and 'sh' are coordinates of the blind portal and the stronghold in 1 axis
+    function checkAxis(axis, portal, sh) {
+      const smaller = Math.min(portal, sh) // get the smaller number
+      const bigger = Math.max(portal, sh) // get the bigger number
+
+      // Add 80 to smaller for a rough comparison
+      const roughLimit = smaller + 80
+      const title = `Find if the ${axis} axis links`
+      const start = `${smaller} + 80 = ${roughLimit}`
+      if (bigger >= roughLimit) {
+        return {
+          step: [
+            title,
+            start,
+            `${bigger} is ${roughLimit} or more, so it doesn't link`,
+          ],
+          links: false
+        }
+      }
+      if (roughLimit - bigger >= 10) {
+        return {
+          step: [
+            title,
+            start,
+            `${bigger} is 10 or more below ${roughLimit}, so it's in range`
+          ],
+          links: true
+        }
+      }
+
+      // Find the exact limit since it's close
+      const multiple = Math.floor(smaller / 8) * 8 // closest multiple of 8 that is less than smaller
+      const multipleDiff = smaller - multiple // distance between smaller and multiple
+      const limit = roughLimit - multipleDiff // accurate link limit
+      const links = bigger < limit
+      return {
+        step: [
+          title,
+          start,
+          `${bigger} is close to that, so get the exact limit`,
+          `Closest multiple of 8 at or below ${smaller} is ${multiple}`,
+          `That's ${multipleDiff} away, so subtract that from ${roughLimit} and find ${limit}`,
+          `${bigger} is ${links ? `less than ${limit}, so it's in range` : `${limit} or more, so it doesn't link`}`
+        ],
+        links
+      }
+    }
+
+    // Turn a step into the HTML format
+    // Inside the ol for normal steps, and ul for sub-steps
+    function formatStep(step) {
+      // If step is not an array, it's not a set of sub-steps
+      if (!Array.isArray(step)) return `<li>${step}</li>`
+      
+      const [title, ...points] = step
+      const bullets = points.map(point => `<li>${point}</li>`).join("")
+      return `<li>${title}<ul>${bullets}</ul></li>`
+    }
+
+    // Main loop for updating the page
+    function update() {
+      // Get the input fields' values
+      const portalCoords = getNumbers(document.getElementById("portal-coords").value);
+      const shCoords = getNumbers(document.getElementById("sh-coords").value);
+      const distance = getNumbers(document.getElementById("distance").value);
+      const angle = getNumbers(document.getElementById("angle").value);
+
+      // Get the elements to write the result to
+      const resultElement = document.getElementById("result")
+      const warningElement = document.getElementById("warning")
+      const steps = document.getElementById("steps");
+
+      // Erase the result if all input fields aren't long enough to be a valid number
+      if (portalCoords.length < 2 || shCoords.length < 2 || distance.length < 1 || angle.length < 1) {
+        steps.innerHTML = ""
+        resultElement.textContent = ""
+        resultElement.className = ""
+        warningElement.textContent = ""
+        return
+      }
+
+      const importantValues = [1152, 1412, 1810] // lower limit, middle limit, max limit
+      const dist = distance[0] // distance input
+
+      // Find the close limit if the distance is within 5 of one
+      // If this is the case, and the person measured away from the portal, then the calculation can be wrong
+      const closeBound = importantValues.find(number => Math.abs(number - dist) <= 5);
+
+      // Declare variables for the response
+      let result;
+      let warning = "";
+      let needsChunks = false;
+      let calculationSteps = []
+
+      // Warn user about the close bound
+      if (closeBound) {
+        warning = `You're within 5 blocks of ${closeBound}. Make sure you didn't measure away from the portal`;
+        calculationSteps.push(`Since ${dist} is too close to a limit, you can check the coords if you're unsure.`);
+        needsChunks = true;
+      }
+
+      if (dist <= importantValues[0]) {
+        // If distance is the lower bound or less
+        calculationSteps.push(`Distance ${dist} is ${importantValues[0]} or less, so it always links.`)
+        result = true;
+      } else if (dist >= importantValues[2]) {
+        // If distance is the higher bound or more
+        calculationSteps.push(`Distance ${dist} is ${importantValues[2]} or more, so it never links.`)
+        result = false;
+      } else if (dist >= importantValues[1]) {
+        // If distance is middle bound or more
+        const angleDiff = nearAngle(angle[0]) // get info about the angle
+        const angleSteps = [
+          `Distance ${dist} is over ${importantValues[1]}, so check the angle.`,
+          `Angle is ${angle[0]}, drop the minus: ${angleDiff.angle}`,
+          `Nearest is ${angleDiff.nearest}, so ${Math.round(angleDiff.off * 100) / 100}° off.`,
+        ]
+        if (angleDiff.off <= 25) {
+          // If the angle is off by 25 or less, we can use the lower max limit of 1412
+          angleSteps.push(`That's in 0-25 / 65-115 / 155-180, which never links over ${importantValues[1]} blocks.`)
+          result = false
+        } else {
+          angleSteps.push(`That's in 25-65 / 115-155, which can still link, so check the chunks.`)
+          needsChunks = true
+        }
+        calculationSteps.push(angleSteps)
+      } else {
+        calculationSteps.push(`Distance ${dist} is between ${importantValues[0]} and ${importantValues[1]}, so check the chunks.`)
+        needsChunks = true
+      }
+
+      if (needsChunks) {
+        // If the chunk coords check is needed
+        calculationSteps.push("Both X and Z have to be in range to link.")
+
+        const x = checkAxis("X", portalCoords[0], shCoords[0])
+        calculationSteps.push(x.step)
+        result = x.links
+
+        // If X doesn't link, no need to check Z
+        if (x.links) {
+          const z = checkAxis("Z", portalCoords[1], shCoords[1])
+          calculationSteps.push(z.step)
+          result = z.links
+        }
+      }
+
+      // Write the results on the page
+      resultElement.textContent = result ? "Links" : "Doesn't Link"
+      resultElement.className = result ? "links" : "no-link"
+      warningElement.textContent = warning
+      steps.innerHTML = calculationSteps.map(formatStep).join("")
+    }
+  </script>
+
+</head>
+
+<body>
+  <main>
+    <section id="form">
+      <h1>Link Calculator</h1>
+      <form>
+        <div class="field">
+          <label for="portal-coords">Portal Chunk Coords</label>
+          <div>
+            <span>:</span>
+            <input id="portal-coords" type="text" placeholder="-23 51">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sh-coords">Sh Chunk Coords</label>
+          <div>
+            <span>:</span>
+            <input id="sh-coords" type="text" placeholder="85 -34">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="distance">Distance</label>
+          <div>
+            <span>:</span>
+            <input id="distance" type="text" placeholder="1426">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="angle">Angle</label>
+          <div>
+            <span>:</span>
+            <input id="angle" type="text" placeholder="-49.33">
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section id="sect-response">
+      <div id="response">
+        <p id="result"></p>
+        <p id="warning"></p>
+        <ol id="steps"></ol>
+      </div>
+    </section>
+  </main>
+</body>
+
+</html>
